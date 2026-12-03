@@ -686,5 +686,117 @@
       "created_at": "2026-10-22T00:00:00Z",
       "updated_at": "2026-10-22T00:00:00Z"
     }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000000042",
+    "fields": {
+      "code": "42",
+      "name": "No operacionales",
+      "nature": "CREDIT",
+      "level": 2,
+      "parent": "f1000000-0000-4000-8000-000000000004",
+      "account_type": "INCOME",
+      "can_receive_movement": false,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000004210",
+    "fields": {
+      "code": "4210",
+      "name": "Financieros",
+      "nature": "CREDIT",
+      "level": 3,
+      "parent": "f1000000-0000-4000-8000-000000000042",
+      "account_type": "INCOME",
+      "can_receive_movement": false,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000421020",
+    "fields": {
+      "code": "421020",
+      "name": "Diferencia en cambio",
+      "nature": "CREDIT",
+      "level": 4,
+      "parent": "f1000000-0000-4000-8000-000000004210",
+      "account_type": "INCOME",
+      "can_receive_movement": true,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000000053",
+    "fields": {
+      "code": "53",
+      "name": "No operacionales",
+      "nature": "DEBIT",
+      "level": 2,
+      "parent": "f1000000-0000-4000-8000-000000000005",
+      "account_type": "EXPENSE",
+      "can_receive_movement": false,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000005305",
+    "fields": {
+      "code": "5305",
+      "name": "Financieros",
+      "nature": "DEBIT",
+      "level": 3,
+      "parent": "f1000000-0000-4000-8000-000000000053",
+      "account_type": "EXPENSE",
+      "can_receive_movement": false,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000530505",
+    "fields": {
+      "code": "530505",
+      "name": "Gastos bancarios",
+      "nature": "DEBIT",
+      "level": 4,
+      "parent": "f1000000-0000-4000-8000-000000005305",
+      "account_type": "EXPENSE",
+      "can_receive_movement": true,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "financial_accounts.financialaccount",
+    "pk": "f1000000-0000-4000-8000-000000530525",
+    "fields": {
+      "code": "530525",
+      "name": "Diferencia en cambio",
+      "nature": "DEBIT",
+      "level": 4,
+      "parent": "f1000000-0000-4000-8000-000000005305",
+      "account_type": "EXPENSE",
+      "can_receive_movement": true,
+      "user_id": "demo-user",
+      "created_at": "2026-11-01T00:00:00Z",
+      "updated_at": "2026-11-01T00:00:00Z"
+    }
   }
 ]

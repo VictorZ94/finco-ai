@@ -41,7 +41,7 @@ export default function RecordedEntryCard({ card }: { card: RecordedCard }) {
         }}
       >
         {entryRows(card).map((row) => (
-          <Box key={row.side} sx={{ display: 'contents' }}>
+          <Box key={`${row.side}-${row.code}`} sx={{ display: 'contents' }}>
             <Typography variant="caption" color="text.secondary">
               {row.side}
             </Typography>
@@ -51,8 +51,13 @@ export default function RecordedEntryCard({ card }: { card: RecordedCard }) {
               </Typography>
               {row.name}
             </Typography>
-            <Typography variant="money" sx={{ fontWeight: 600 }}>
+            <Typography variant="money" sx={{ fontWeight: 600, textAlign: 'right' }}>
               {row.amount}
+              {row.foreign && (
+                <Typography component="span" variant="money" sx={{ display: 'block', color: 'text.secondary', fontWeight: 400, fontSize: '0.75rem' }}>
+                  {row.foreign}
+                </Typography>
+              )}
             </Typography>
           </Box>
         ))}

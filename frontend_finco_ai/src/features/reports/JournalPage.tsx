@@ -7,6 +7,7 @@ import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import { Fragment } from 'react'
 import { useJournal } from '../../hooks/reports/useReports.ts'
+import ForeignAmount from '../../components/ForeignAmount.tsx'
 import { formatIsoDate } from '../../lib/dates.ts'
 import Amount from './components/Amount.tsx'
 import ReportCard from './components/ReportCard.tsx'
@@ -80,9 +81,11 @@ export default function JournalPage() {
                       </TableCell>
                       <TableCell align="right">
                         <Amount value={line.debit} blankZero />
+                        {Number(line.debit) > 0 && <ForeignAmount value={line.amount_fc} currency={line.currency} rate={line.rate} />}
                       </TableCell>
                       <TableCell align="right">
                         <Amount value={line.credit} blankZero />
+                        {Number(line.credit) > 0 && <ForeignAmount value={line.amount_fc} currency={line.currency} rate={line.rate} />}
                       </TableCell>
                     </TableRow>
                   ))}

@@ -13,6 +13,18 @@ class AccountType(models.TextChoices):
     INCOME = "INCOME", "Income"
     EXPENSE = "EXPENSE", "Expense"
 
+class Currency(models.TextChoices):
+    COP = "COP", "Peso colombiano"
+    AUD = "AUD", "Australian dollar"
+    USD = "USD", "US dollar"
+
+
+# The reporting currency: every ledger line keeps its value in it, so statements always add up.
+HOME_CURRENCY = Currency.COP
+# Only these account types may hold a foreign currency (banks, cash, cards, loans).
+FOREIGN_CURRENCY_TYPES = {AccountType.ASSET, AccountType.LIABILITY}
+
+
 class FinancialAccount(models.Model):
     class Level(models.IntegerChoices):
         CLASE = 1, "Clase"
@@ -36,6 +48,8 @@ class FinancialAccount(models.Model):
     account_type = models.CharField(max_length=20, choices=AccountType.choices)
 
     can_receive_movement = models.BooleanField(default=False)
+    # Currency the account is held in. Lines in a foreign account also store the original amount and rate.
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.COP)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

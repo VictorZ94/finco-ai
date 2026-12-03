@@ -2,7 +2,7 @@ import re
 
 from django.db import transaction
 
-from .models import FinancialAccount
+from .models import FOREIGN_CURRENCY_TYPES, HOME_CURRENCY, FinancialAccount
 
 MAX_SUFFIX = 99
 
@@ -26,8 +26,15 @@ def next_child_code(parent):
     return child_code(parent.code, siblings)
 
 
-def create_child_account(parent, name):
+def currency_allowed(parent, currency):
+    """Only asset and liability accounts (banks, cash, cards, loans) may be held in a foreign currency."""
+    return currency == HOME_CURRENCY or parent.account_type in FOREIGN_CURRENCY_TYPES
+
+
+def create_child_account(parent, name, currency=HOME_CURRENCY):
     """Create a postable sub-account (level 4) under a level-3 account, inheriting its type and nature."""
+    if not currency_allowed(parent, currency):
+        raise ValueError(f"{parent.code} {parent.name} can only hold {HOME_CURRENCY} accounts.")
     with transaction.atomic():
         # Lock the parent so two creations can't pick the same code.
         parent = FinancialAccount.objects.select_for_update().get(pk=parent.pk)
@@ -40,4 +47,5 @@ def create_child_account(parent, name):
             nature=parent.nature,
             account_type=parent.account_type,
             can_receive_movement=True,
+            currency=currency,
         )

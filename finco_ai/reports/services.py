@@ -8,8 +8,8 @@ from datetime import date, timedelta
 from django.db.models import Case, DecimalField, F, Sum, Value, When, Window
 from django.db.models.functions import Coalesce
 
-from financial_accounts.balances import ZERO, account_totals, money, signed
-from financial_accounts.models import FinancialAccount, Nature
+from financial_accounts.balances import ZERO, account_totals, fc_fields, foreign_totals, money, signed
+from financial_accounts.models import HOME_CURRENCY, FinancialAccount, Nature
 from transactions.models import LedgerEntry, Transaction
 from transactions.serializers import TransactionSerializer
 
@@ -29,7 +29,7 @@ def _chart(user_id):
     return list(FinancialAccount.objects.filter(user_id=user_id).order_by("code"))
 
 
-def _tree(accounts, totals, class_code):
+def _tree(accounts, totals, class_code, fc_totals=None):
     """The Clase `class_code` subtree with signed amounts; zero rows are dropped unless they hold non-zero ones."""
     by_parent = {}
     for account in accounts:
@@ -47,6 +47,7 @@ def _tree(accounts, totals, class_code):
             "name": account.name,
             "level": account.level,
             "amount": money(amount),
+            **(fc_fields(account, fc_totals) if fc_totals is not None else {}),
             "children": children,
         }
 
@@ -108,6 +109,7 @@ def balance_sheet(user_id, as_of):
     def result(t):
         return _amount(accounts, t, "4") - _amount(accounts, t, "5")
 
+    fc_totals = foreign_totals(user_id, end=as_of)
     prior_results = result(before_year)
     current_result = result(totals) - prior_results
     assets = _amount(accounts, totals, "1")
@@ -118,9 +120,9 @@ def balance_sheet(user_id, as_of):
 
     return {
         "as_of": as_of.isoformat(),
-        "assets": _tree(accounts, totals, "1"),
-        "liabilities": _tree(accounts, totals, "2"),
-        "equity": _tree(accounts, totals, "3"),
+        "assets": _tree(accounts, totals, "1", fc_totals),
+        "liabilities": _tree(accounts, totals, "2", fc_totals),
+        "equity": _tree(accounts, totals, "3", fc_totals),
         "current_result": money(current_result),
         "prior_results": money(prior_results),
         "total_assets": money(assets),
@@ -162,6 +164,16 @@ def _signed_line():
     )
 
 
+def _signed_fc_line():
+    """A line's foreign amount as its account's nature reads it (null for COP lines)."""
+    debit_positive = Case(When(debit__gt=0, then=F("amount_fc")), default=-F("amount_fc"), output_field=MONEY)
+    return Case(When(account__nature=Nature.DEBIT, then=debit_positive), default=-debit_positive, output_field=MONEY)
+
+
+def _fc(value):
+    return money(value) if value is not None else None
+
+
 def general_ledger(user_id, start, end, account_id=None):
     accounts = FinancialAccount.objects.filter(user_id=user_id, can_receive_movement=True).order_by("code")
     if account_id is not None:
@@ -173,26 +185,27 @@ def general_ledger(user_id, start, end, account_id=None):
     mine = LedgerEntry.objects.filter(transaction__user_id=user_id, account_id__in=ids)
 
     opening = {
-        row["account_id"]: row["amount"]
+        row["account_id"]: row
         for row in mine.filter(transaction__applied_date__lt=start)
         .values("account_id")
-        .annotate(amount=Sum(_signed_line()))
+        .annotate(amount=Sum(_signed_line()), fc=Sum(_signed_fc_line()))
     }
+    order = [F("transaction__applied_date").asc(), F("transaction__numbering").asc(), F("id").asc()]
     lines = (
         mine.filter(transaction__applied_date__range=(start, end))
         .annotate(
-            running=Window(
-                Sum(_signed_line()),
-                partition_by=[F("account_id")],
-                order_by=[F("transaction__applied_date").asc(), F("transaction__numbering").asc(), F("id").asc()],
-            )
+            running=Window(Sum(_signed_line()), partition_by=[F("account_id")], order_by=order),
+            running_fc=Window(Sum(_signed_fc_line()), partition_by=[F("account_id")], order_by=order),
         )
         .values(
             "id",
             "account_id",
             "debit",
             "credit",
+            "amount_fc",
+            "rate",
             "running",
+            "running_fc",
             "transaction_id",
             "transaction__applied_date",
             "transaction__numbering",
@@ -207,22 +220,29 @@ def general_ledger(user_id, start, end, account_id=None):
 
     result = []
     for account in accounts:
-        start_balance = opening.get(account.pk) or ZERO
+        foreign = account.currency != HOME_CURRENCY
+        start_row = opening.get(account.pk, {})
+        start_balance = start_row.get("amount") or ZERO
+        start_fc = (start_row.get("fc") or ZERO) if foreign else None
         movements = by_account.get(account.pk, [])
-        if not movements and start_balance == ZERO:
+        if not movements and start_balance == ZERO and not start_fc:
             continue
         debit = sum((line["debit"] for line in movements), ZERO)
         credit = sum((line["credit"] for line in movements), ZERO)
+        closing_fc = start_fc + (movements[-1]["running_fc"] or ZERO) if foreign and movements else start_fc
         result.append(
             {
                 "id": str(account.pk),
                 "code": account.code,
                 "name": account.name,
                 "nature": account.nature,
+                "currency": account.currency,
                 "opening": money(start_balance),
+                "opening_fc": _fc(start_fc),
                 "debit": money(debit),
                 "credit": money(credit),
                 "closing": money(start_balance + signed(account.nature, debit, credit)),
+                "closing_fc": _fc(closing_fc),
                 "lines": [
                     {
                         "id": str(line["id"]),
@@ -233,7 +253,10 @@ def general_ledger(user_id, start, end, account_id=None):
                         "supplier": line["transaction__supplier"],
                         "debit": money(line["debit"]),
                         "credit": money(line["credit"]),
+                        "amount_fc": _fc(line["amount_fc"]),
+                        "rate": f"{line['rate']:.6f}" if line["rate"] is not None else None,
                         "balance": money(start_balance + line["running"]),
+                        "balance_fc": _fc(start_fc + (line["running_fc"] or ZERO)) if foreign else None,
                     }
                     for line in movements
                 ],

@@ -466,3 +466,127 @@ class MovementTests(SimpleTestCase):
         self.assertFalse(evidence_in("con la", said))  # only filler words
         self.assertFalse(evidence_in("", said))
         self.assertTrue(evidence_in("pagué en efectivo", "lo pague en EFECTIVO"))  # accents/case ignored
+
+
+class CurrencyChatTests(FirebaseAuthMixin, APITestCase):
+    """Movements through AUD accounts: amounts in AUD, COP values at the day's rate, exchange differences."""
+
+    def setUp(self):
+        super().setUp()
+        seed_default_chart(USER)
+        self.authenticate(USER)
+        self.conversation = Conversation.objects.create(user_id=USER)
+        self.aud = create_child_account(FinancialAccount.objects.get(user_id=USER, code="1110"), "Cuenta AUD", "AUD")
+        from fx.rates import store_rate
+
+        store_rate("AUD", date(2026, 10, 27), "2700", "test")
+
+    use_model = ChatApiTests.use_model
+    send = ChatApiTests.send
+
+    def lines(self):
+        entry = Transaction.objects.get(user_id=USER)
+        return sorted(
+            (line.account.code, line.debit, line.credit, line.amount_fc, line.rate)
+            for line in entry.ledger_entries.select_related("account")
+        )
+
+    def test_aud_income_into_the_aud_account(self):
+        self.use_model(
+            record("income", "1200", "413505", self.aud.code, "me pagaron", "cuenta AUD", currency="AUD"), say("Listo")
+        )
+
+        response = self.send("Me pagaron 1.200 AUD en la cuenta AUD")
+
+        self.assertEqual(
+            self.lines(),
+            [
+                (self.aud.code, Decimal("3240000.00"), Decimal("0"), Decimal("1200.00"), Decimal("2700.000000")),
+                ("413505", Decimal("0"), Decimal("3240000.00"), None, None),
+            ],
+        )
+        card = response.data["messages"][1]["data"]
+        self.assertEqual((card["amount"], card["currency"], card["rates"]), ("1200.00", "AUD", {"AUD": "2700.00"}))
+
+    def test_aud_expense_paid_from_the_aud_account(self):
+        self.use_model(
+            record("expense", "25", "512501", self.aud.code, "almorcé", "cuenta AUD", currency="AUD"), say("Listo")
+        )
+        self.send("Almorcé por 25 AUD con la cuenta AUD")
+        self.assertIn(("512501", Decimal("67500.00"), Decimal("0"), None, None), self.lines())
+
+    def test_foreign_amount_from_a_cop_account_is_refused(self):
+        model = self.use_model(
+            record("expense", "25", "512501", "111010", "almuerzo", "Bancolombia", currency="AUD"), say("¿Cuántos pesos?")
+        )
+        self.send("Almuerzo de 25 AUD con Bancolombia")
+        self.assertFalse(Transaction.objects.exists())
+        self.assertIn("how many pesos", tool_results(model)[0])
+        self.assertIn("Cuenta AUD", tool_results(model)[0])
+
+    def test_cop_to_aud_transfer_books_the_exchange_difference(self):
+        self.use_model(
+            record(
+                "transfer", "1000000", self.aud.code, "111010", "cuenta AUD", "Bancolombia", received_amount="380"
+            ),
+            say("Listo"),
+        )
+
+        response = self.send("Pasé 1.000.000 de Bancolombia a la cuenta AUD y llegaron 380 AUD")
+        card_lines = response.data["messages"][1]["data"]["lines"]
+        self.assertEqual(
+            [(line["side"], line["code"], line["amount_fc"]) for line in card_lines],
+            [("Debit", self.aud.code, "380.00"), ("Credit", "111010", None), ("Credit", "421020", None)],
+        )
+
+        self.assertEqual(
+            self.lines(),
+            [
+                ("111010", Decimal("0"), Decimal("1000000.00"), None, None),
+                (self.aud.code, Decimal("1026000.00"), Decimal("0"), Decimal("380.00"), Decimal("2700.000000")),
+                ("421020", Decimal("0"), Decimal("26000.00"), None, None),
+            ],
+        )
+
+    def test_cross_currency_needs_what_arrived(self):
+        model = self.use_model(
+            record("transfer", "1000000", self.aud.code, "111010", "cuenta AUD", "Bancolombia", received_amount="400"),
+            say("¿Cuántos AUD llegaron?"),
+        )
+        self.send("Pasé 1.000.000 de Bancolombia a la cuenta AUD")
+        self.assertFalse(Transaction.objects.exists())
+        self.assertIn("how much arrived in AUD", tool_results(model)[0])
+
+    def test_no_rate_asks_the_user_and_a_stated_rate_is_used(self):
+        with mock.patch("ai_chat.rules.fetch_remote", return_value=None):
+            model = self.use_model(
+                record("expense", "10", "512501", self.aud.code, "café", "cuenta AUD", currency="AUD", applied_date="2026-10-01"),
+                say("¿A qué tasa?"),
+            )
+            self.send("El 1 de octubre un café de 10 AUD con la cuenta AUD")
+        self.assertIn("what rate their bank used", tool_results(model)[0])
+
+        self.use_model(
+            record(
+                "expense", "10", "512501", self.aud.code, "café", "cuenta AUD",
+                currency="AUD", applied_date="2026-10-01", rate="2650",
+            ),
+            say("Listo"),
+        )
+        self.send("La tasa fue 2.650")
+        self.assertIn(("512501", Decimal("26500.00"), Decimal("0"), None, None), self.lines())
+
+    def test_propose_an_aud_account(self):
+        self.use_model(call("propose_new_account", parent_code="1110", name="Wise", role="payment", currency="AUD"), say("¿Creo la cuenta?"))
+        response = self.send("Abre una cuenta Wise en AUD")
+        card = response.data["messages"][1]["data"]
+        self.assertEqual((card["code"], card["currency"]), ("111017", "AUD"))
+
+        self.use_model(say("Creada"))
+        self.client.post(reverse("chat-account-proposal", args=[self.conversation.pk]), {"accept": True, "today": TODAY}, format="json")
+        self.assertEqual(FinancialAccount.objects.get(user_id=USER, code="111017").currency, "AUD")
+
+    def test_income_and_expense_accounts_cannot_be_foreign(self):
+        model = self.use_model(call("propose_new_account", parent_code="5135", name="Taxi AUD", role="category", currency="AUD"), say("ok"))
+        self.send("Taxi en AUD")
+        self.assertIn("stays in COP", tool_results(model)[0])

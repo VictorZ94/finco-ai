@@ -5,9 +5,11 @@ from django.db.models import Sum
 from rest_framework import serializers
 
 from finco_ai.identity import get_user_id
-from financial_accounts.models import FinancialAccount
+from financial_accounts.models import HOME_CURRENCY, FinancialAccount
+from fx.rates import to_home
 
 from .models import LedgerEntry, Transaction
+from .numbering import next_numbering
 
 MONEY = {"max_digits": 18, "decimal_places": 2, "min_value": Decimal("0")}
 
@@ -18,11 +20,17 @@ class LedgerEntryLineSerializer(serializers.ModelSerializer):
     account_name = serializers.CharField(source="account.name", read_only=True)
     debit = serializers.DecimalField(**MONEY, required=False, default=Decimal("0"))
     credit = serializers.DecimalField(**MONEY, required=False, default=Decimal("0"))
+    # Foreign-currency accounts only: the original amount and the rate (COP per unit) behind debit/credit.
+    amount_fc = serializers.DecimalField(**MONEY, required=False, allow_null=True, default=None)
+    rate = serializers.DecimalField(
+        max_digits=18, decimal_places=6, min_value=Decimal("0.000001"), required=False, allow_null=True, default=None
+    )
 
     class Meta:
         model = LedgerEntry
-        fields = ["id", "account", "account_code", "account_name", "debit", "credit"]
-        read_only_fields = ["id"]
+        fields = ["id", "account", "account_code", "account_name", "debit", "credit", "currency", "amount_fc", "rate"]
+        # The currency always comes from the account, never from the client.
+        read_only_fields = ["id", "currency"]
 
     def validate(self, attrs):
         debit, credit = attrs["debit"], attrs["credit"]
@@ -45,13 +53,14 @@ class TransactionSerializer(serializers.ModelSerializer):
             "numbering",
             "created_at",
             "applied_date",
+            "kind",
             "supplier",
             "description",
             "lines",
             "total_debit",
             "total_credit",
         ]
-        read_only_fields = ["id", "numbering", "created_at"]
+        read_only_fields = ["id", "numbering", "created_at", "kind"]
         extra_kwargs = {"applied_date": {"required": False}}
 
     def get_total_debit(self, obj):
@@ -74,7 +83,32 @@ class TransactionSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     f"Line {index}: account {account.code} cannot receive movements."
                 )
+            self._check_currency(index, line, account)
         return lines
+
+    @staticmethod
+    def _check_currency(index, line, account):
+        """COP lines carry no foreign amount; a foreign line's COP value must be amount_fc × rate."""
+        line["currency"] = account.currency
+        amount_fc, rate = line.get("amount_fc"), line.get("rate")
+        if account.currency == HOME_CURRENCY:
+            if amount_fc is not None or rate is not None:
+                raise serializers.ValidationError(
+                    f"Line {index}: account {account.code} is in {HOME_CURRENCY}; it takes no foreign amount or rate."
+                )
+            line["amount_fc"] = line["rate"] = None
+            return
+        if not amount_fc or not rate:
+            raise serializers.ValidationError(
+                f"Line {index}: account {account.code} is in {account.currency}; "
+                f"give the {account.currency} amount and the rate."
+            )
+        value = line["debit"] or line["credit"]
+        expected = to_home(amount_fc, rate)
+        if value != expected:
+            raise serializers.ValidationError(
+                f"Line {index}: {amount_fc} {account.currency} × {rate} = {expected} {HOME_CURRENCY}, not {value}."
+            )
 
     def validate(self, attrs):
         lines = attrs["ledger_entries"]
@@ -90,16 +124,7 @@ class TransactionSerializer(serializers.ModelSerializer):
         lines = validated_data.pop("ledger_entries")
         user_id = get_user_id(self.context["request"])
         with db_transaction.atomic():
-            # Lock the user's entries so two saves can't get the same number.
-            existing = list(
-                Transaction.objects.select_for_update()
-                .filter(user_id=user_id)
-                .values_list("numbering", flat=True)
-            )
-            next_number = max((int(n) for n in existing if n.isdigit()), default=0) + 1
-            entry = Transaction.objects.create(
-                user_id=user_id, numbering=f"{next_number:04d}", **validated_data
-            )
+            entry = Transaction.objects.create(user_id=user_id, numbering=next_numbering(user_id), **validated_data)
             LedgerEntry.objects.bulk_create(
                 LedgerEntry(transaction=entry, **line) for line in lines
             )

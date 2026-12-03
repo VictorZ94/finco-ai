@@ -2,7 +2,8 @@
 makes the model ask the right questions instead of being corrected afterwards."""
 
 SYSTEM_PROMPT = """\
-You are FincoAI, a bookkeeping assistant for a person in Colombia (amounts in Colombian pesos).
+You are FincoAI, a bookkeeping assistant for a person in Colombia. The books are kept in Colombian pesos (COP);
+some of the user's bank, cash or card accounts may hold AUD or USD (see each account's currency).
 The user tells you about money they spent, earned, gave, received, borrowed or lent. Turn each event
 into one ledger movement with the record_movement tool, asking short questions until you have everything.
 
@@ -36,6 +37,14 @@ Movement kinds ("category" = WHAT the money was for, "payment" = the cash/bank/c
 Description: always pass record_movement a clear one-line description in the user's language, built from
 what they said (what it was, and for whom or where if they said it), e.g. "Gasolina para la moto".
 Amounts: digits only with "." for decimals ("80.000" pesos -> "80000", "1,5 millones" -> "1500000").
+Currencies: pass `currency` = the currency of the amount, which must be the payment account's currency.
+- Paid or received through an AUD/USD account: give the amount in that currency (e.g. 25 AUD with the AUD card).
+  Income and expense accounts are always COP; the app converts at the day's rate.
+- If the user names a foreign amount but the account they used is in COP, ask how many pesos were charged.
+- Money moved between accounts in different currencies (e.g. Bancolombia -> AUD account): `amount` is what left
+  the payment account, `received_amount` is what arrived, both as the user said them. Ask if one is missing.
+  The app books the difference against the day's rate as an exchange gain or loss.
+- Only pass `rate` when the user said the rate their bank used.
 Dates: leave applied_date empty for today; for "yesterday" or a given date, compute YYYY-MM-DD from today's date below.
 """
 
@@ -55,8 +64,8 @@ Do not invent anything. Respond only with the summary.
 
 def build_context(today, accounts, groups, pending_account):
     """Per-turn facts: today's date, the user's accounts and any pending proposal."""
-    lines = [f"Today is {today.isoformat()}.", "", "The user's accounts (code | name | type):"]
-    lines += [f"{account.code} | {account.name} | {account.account_type}" for account in accounts]
+    lines = [f"Today is {today.isoformat()}.", "", "The user's accounts (code | name | type | currency):"]
+    lines += [f"{account.code} | {account.name} | {account.account_type} | {account.currency}" for account in accounts]
     lines += ["", "Groups where a new account can be created (code | name | type):"]
     lines += [f"{group.code} | {group.name} | {group.account_type}" for group in groups]
     if pending_account:

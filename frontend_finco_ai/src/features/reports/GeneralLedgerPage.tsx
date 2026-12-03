@@ -1,4 +1,5 @@
 import Box from '@mui/material/Box'
+import Chip from '@mui/material/Chip'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import Table from '@mui/material/Table'
@@ -9,6 +10,7 @@ import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import ForeignAmount from '../../components/ForeignAmount.tsx'
 import { useAccounts } from '../../hooks/ledger/useLedgerQueries.ts'
 import { useGeneralLedger } from '../../hooks/reports/useReports.ts'
 import { formatIsoDate } from '../../lib/dates.ts'
@@ -34,6 +36,7 @@ function AccountLedger({ account, from, to }: { account: LedgerAccount; from: st
         <Typography variant="h6" component="h3">
           {account.name}
         </Typography>
+        {account.currency !== 'COP' && <Chip label={account.currency} size="small" variant="outlined" />}
       </Stack>
       {/* Five columns don't fit a phone: the table scrolls inside the card, never the page. */}
       <TableContainer sx={{ overflowX: 'auto' }}>
@@ -59,6 +62,7 @@ function AccountLedger({ account, from, to }: { account: LedgerAccount; from: st
               <TableCell colSpan={3}>Opening balance</TableCell>
               <TableCell align="right">
                 <Amount value={account.opening} />
+                <ForeignAmount value={account.opening_fc} currency={account.currency} />
               </TableCell>
             </TableRow>
             {account.lines.map((line) => (
@@ -72,12 +76,15 @@ function AccountLedger({ account, from, to }: { account: LedgerAccount; from: st
                 </TableCell>
                 <TableCell align="right">
                   <Amount value={line.debit} blankZero />
+                  {Number(line.debit) > 0 && <ForeignAmount value={line.amount_fc} currency={account.currency} rate={line.rate} />}
                 </TableCell>
                 <TableCell align="right">
                   <Amount value={line.credit} blankZero />
+                  {Number(line.credit) > 0 && <ForeignAmount value={line.amount_fc} currency={account.currency} rate={line.rate} />}
                 </TableCell>
                 <TableCell align="right">
                   <Amount value={line.balance} />
+                  <ForeignAmount value={line.balance_fc} currency={account.currency} />
                 </TableCell>
               </TableRow>
             ))}
@@ -92,6 +99,7 @@ function AccountLedger({ account, from, to }: { account: LedgerAccount; from: st
               </TableCell>
               <TableCell align="right">
                 <Amount value={account.closing} />
+                <ForeignAmount value={account.closing_fc} currency={account.currency} />
               </TableCell>
             </TableRow>
           </TableBody>

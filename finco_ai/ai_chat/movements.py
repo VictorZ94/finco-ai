@@ -4,7 +4,8 @@ import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 
-from financial_accounts.models import AccountType
+from financial_accounts.models import HOME_CURRENCY, AccountType
+from fx.rates import to_home
 
 ASSET, LIABILITY, INCOME, EXPENSE = AccountType.ASSET, AccountType.LIABILITY, AccountType.INCOME, AccountType.EXPENSE
 
@@ -51,15 +52,43 @@ def check_accounts(kind, category, payment):
     return None
 
 
-def build_lines(kind, category, payment, amount):
-    """The two lines for the serializer: always balanced, one debit and one credit."""
-    debit_side = KINDS[kind][0]
-    debit_account, credit_account = (category, payment) if debit_side == "category" else (payment, category)
-    value = f"{amount:.2f}"
-    return [
-        {"account": str(debit_account.pk), "debit": value, "credit": "0"},
-        {"account": str(credit_account.pk), "debit": "0", "credit": value},
-    ]
+def _line(account, side, value, amount_fc=None, rate=None):
+    line = {"account": str(account.pk), "debit": "0", "credit": "0", side: f"{value:.2f}"}
+    if account.currency != HOME_CURRENCY:
+        line.update(amount_fc=f"{amount_fc:.2f}", rate=f"{rate:.6f}")
+    return line
+
+
+def build_lines(kind, category, payment, amount, *, rate=None, received=None, received_rate=None, gain=None, loss=None):
+    """Balanced lines for the serializer, with COP values (debit/credit) and FC amounts on foreign accounts.
+
+    `amount` is in the payment account's currency at `rate` (COP per unit; None for COP). When the category
+    is a balance-sheet account in another currency, `received` is its amount at `received_rate`; the COP gap
+    between the two sides goes to `gain` (421020) or `loss` (530525).
+    """
+    pay_value = to_home(amount, rate or 1)
+    if received is None:
+        cat_value, cat_amount, cat_rate = pay_value, amount, rate
+    else:
+        cat_value, cat_amount, cat_rate = to_home(received, received_rate or 1), received, received_rate
+    category_side = (category, cat_value, cat_amount, cat_rate)
+    payment_side = (payment, pay_value, amount, rate)
+    debit, credit = (category_side, payment_side) if KINDS[kind][0] == "category" else (payment_side, category_side)
+    lines = [_line(debit[0], "debit", *debit[1:]), _line(credit[0], "credit", *credit[1:])]
+    gap = debit[1] - credit[1]
+    if gap > 0:
+        lines.append(_line(gain, "credit", gap))
+    elif gap < 0:
+        lines.append(_line(loss, "debit", -gap))
+    return lines
+
+
+_NUMBER = re.compile(r"\d[\d.,]*")
+
+
+def number_in(value, user_text):
+    """True when the user actually wrote this number (380, 1.000.000, 2700.5…)."""
+    return any(parse_amount(token.rstrip(".,")) == value for token in _NUMBER.findall(user_text or ""))
 
 
 # Words too common to prove the user named a payment method or a category.

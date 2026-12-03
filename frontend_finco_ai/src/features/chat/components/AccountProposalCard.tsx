@@ -31,6 +31,7 @@ export default function AccountProposalCard({ card, isAnswering, onAnswer }: Acc
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: outcome ? 0.5 : 1.5 }}>
         Under {card.parent_code} {card.parent_name}
+        {card.currency && card.currency !== 'COP' ? ` · holds ${card.currency}` : ''}
       </Typography>
       {outcome ? (
         <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', color: 'text.secondary' }}>

@@ -17,13 +17,14 @@ from langgraph.errors import GraphRecursionError
 
 from financial_accounts.models import FinancialAccount
 from financial_accounts.services import create_child_account
+from fx.rates import store_rate
 from transactions.serializers import TransactionSerializer
 
 from .context import ChatContext, load_context
 from .llm import LLM_ERRORS, LLMUnavailable, get_chat_model
 from .memory import open_checkpointer, save_summary
 from .models import Message
-from .movements import KINDS, build_lines, normalize
+from .movements import KINDS, normalize
 from .prompts import SUMMARY_PROMPT, SYSTEM_PROMPT, build_context
 from .tools import TOOLS
 
@@ -140,12 +141,16 @@ def _persist(conversation, request, ctx, reply, texts):
                     "applied_date": movement.applied_date.isoformat(),
                     "supplier": movement.supplier,
                     "description": movement.description,
-                    "lines": build_lines(movement.kind, movement.category, movement.payment, movement.amount),
+                    "lines": movement.lines,
                 },
                 context={"request": request},
             )
             if serializer.is_valid():
                 entry = serializer.save(message=message)
+                # Cache the market rates the tools fetched (not a rate the user typed: that one is their bank's).
+                for code, (rate, source) in movement.rates.items():
+                    if source not in ("user", "cache"):
+                        store_rate(code, movement.applied_date, rate, source)
                 debit, credit = (
                     (movement.category, movement.payment)
                     if KINDS[movement.kind][0] == "category"
@@ -159,6 +164,24 @@ def _persist(conversation, request, ctx, reply, texts):
                     "supplier": entry.supplier,
                     "description": entry.description or "",
                     "amount": f"{movement.amount:.2f}",
+                    "currency": movement.currency,
+                    "received_amount": f"{movement.received_amount:.2f}" if movement.received_amount else None,
+                    "received_currency": movement.category.currency if movement.received_amount else None,
+                    "rates": {code: f"{rate:.2f}" for code, (rate, _) in movement.rates.items()},
+                    "lines": [
+                        {
+                            "side": "Debit" if line.debit else "Credit",
+                            "code": line.account.code,
+                            "name": line.account.name,
+                            "amount": f"{(line.debit or line.credit):.2f}",
+                            "currency": line.currency,
+                            "amount_fc": f"{line.amount_fc:.2f}" if line.amount_fc is not None else None,
+                            "rate": f"{line.rate:.2f}" if line.rate is not None else None,
+                        }
+                        for line in sorted(
+                            entry.ledger_entries.select_related("account"), key=lambda line: line.credit > 0
+                        )
+                    ],
                     "debit": {"code": debit.code, "name": debit.name},
                     "credit": {"code": credit.code, "name": credit.name},
                 }
@@ -191,7 +214,7 @@ def answer_proposal(conversation, request, today, accept, model=None):
             parent = FinancialAccount.objects.get(
                 user_id=conversation.user_id, code=pending["parent_code"], level=FinancialAccount.Level.CUENTA
             )
-            account = create_child_account(parent, pending["name"])
+            account = create_child_account(parent, pending["name"], pending.get("currency", "COP"))
             texts = TEXTS[language(card.content if card else "")]
             notes.append(
                 Message.objects.create(

@@ -4,21 +4,27 @@ import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import Container from '@mui/material/Container'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import Snackbar from '@mui/material/Snackbar'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
+import CurrencyExchangeIcon from '@mui/icons-material/CurrencyExchange'
 import UnfoldLessIcon from '@mui/icons-material/UnfoldLess'
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore'
 import { useState } from 'react'
 import { useChartBalances } from '../../hooks/accounts/useChartBalances.ts'
+import { useRevalue } from '../../hooks/fx/useFx.ts'
 import { formatIsoDate } from '../../lib/dates.ts'
+import { isForeignCurrency } from '../../lib/money.ts'
 import { cardSx } from '../../theme/index.ts'
 import { revealSx } from '../../theme/motion.ts'
 import { useBrand } from '../../theme/useBrand.ts'
 import MonthSelector from '../dashboard/components/MonthSelector.tsx'
-import { currentMonth } from '../dashboard/months.ts'
-import { buildTree, visibleRows, type ExpandMode } from './buildTree.ts'
+import { currentMonth, formatMonthLong } from '../dashboard/months.ts'
+import { buildTree, expandedByMode, visibleRows, type ExpandMode } from './buildTree.ts'
 import AccountTree from './components/AccountTree.tsx'
+import NewAccountDialog from './components/NewAccountDialog.tsx'
+import type { AccountBalance } from './types.ts'
 
 export default function PucPage() {
   const brand = useBrand()
@@ -28,6 +34,30 @@ export default function PucPage() {
   // Rows the user opened or closed, relative to the mode's default.
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
   const { data, error, isPlaceholderData, refetch } = useChartBalances(month)
+  const [addUnder, setAddUnder] = useState<AccountBalance | null>(null)
+  const [notice, setNotice] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null)
+  const revalue = useRevalue()
+  const hasForeign = data?.accounts.some((a) => a.can_receive_movement && isForeignCurrency(a.currency)) ?? false
+
+  const runRevaluation = () =>
+    revalue.mutate(month, {
+      onSuccess: (entry) =>
+        setNotice(
+          entry
+            ? { severity: 'success', text: `Exchange difference for ${formatMonthLong(month)} booked as entry #${entry.numbering}.` }
+            : { severity: 'info', text: `Nothing to adjust for ${formatMonthLong(month)}: balances already match the rate.` },
+        ),
+      onError: (err) => setNotice({ severity: 'error', text: err.messages.join(' ') }),
+    })
+
+  /** Keep the parent open so the new account shows right away. */
+  const showChildrenOf = (parent: AccountBalance) =>
+    setToggled((prev) => {
+      const next = new Set(prev)
+      if (expandedByMode(mode, parent.level)) next.delete(parent.id)
+      else next.add(parent.id)
+      return next
+    })
 
   const rows = data ? visibleRows(buildTree(data.accounts, hideZero), mode, toggled) : []
 
@@ -109,6 +139,18 @@ export default function PucPage() {
                   <Button size="small" startIcon={<UnfoldLessIcon />} onClick={() => expandAll('none')}>
                     Collapse all
                   </Button>
+                  {hasForeign && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<CurrencyExchangeIcon />}
+                      loading={revalue.isPending}
+                      onClick={runRevaluation}
+                      title="Restate AUD/USD accounts at the month-end rate and book the exchange difference"
+                    >
+                      Revalue {formatMonthLong(month)}
+                    </Button>
+                  )}
                 </Stack>
               </Stack>
               {rows.length === 0 ? (
@@ -116,12 +158,30 @@ export default function PucPage() {
                   No balances this month. Turn off “Hide zero balances” to see every account.
                 </Typography>
               ) : (
-                <AccountTree rows={rows} onToggle={toggle} />
+                <AccountTree rows={rows} onToggle={toggle} onAddChild={setAddUnder} />
               )}
             </Box>
           )}
         </Stack>
       </Container>
+      <NewAccountDialog
+        parent={addUnder}
+        onClose={() => setAddUnder(null)}
+        onCreated={(account) => {
+          if (addUnder) showChildrenOf(addUnder)
+          setNotice({ severity: 'success', text: `Created ${account.code} ${account.name}.` })
+        }}
+      />
+      <Snackbar
+        open={notice !== null}
+        autoHideDuration={5000}
+        onClose={() => setNotice(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity={notice?.severity} variant="filled" onClose={() => setNotice(null)}>
+          {notice?.text}
+        </Alert>
+      </Snackbar>
     </Box>
   )
 }

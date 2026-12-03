@@ -18,6 +18,17 @@ export interface RecordedCard {
   amount: string
   debit: AccountRef
   credit: AccountRef
+  /** Every line as saved (debits first). Missing on cards saved before multi-currency. */
+  lines?: CardLine[]
+}
+
+export interface CardLine extends AccountRef {
+  side: 'Debit' | 'Credit'
+  /** COP value. */
+  amount: string
+  currency: string
+  amount_fc: string | null
+  rate: string | null
 }
 
 /** Card under an assistant message: a new account the agent wants to create. */
@@ -29,6 +40,8 @@ export interface AccountProposalCard {
   parent_name: string
   account_type: string
   role: 'category' | 'payment'
+  /** COP when missing (proposals made before multi-currency). */
+  currency?: string
   status: 'pending' | 'accepted' | 'declined'
 }
 

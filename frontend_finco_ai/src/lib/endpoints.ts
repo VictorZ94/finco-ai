@@ -6,6 +6,10 @@ export const endpoints = {
   accountBalances: (month: string) => `/accounts/balances/?month=${month}`,
   transactions: "/transactions/",
   me: "/me/",
+  fx: {
+    rate: "/fx/rate/",
+    revaluations: "/fx/revaluations/",
+  },
   reports: {
     incomeStatement: "/reports/income-statement/",
     balanceSheet: "/reports/balance-sheet/",

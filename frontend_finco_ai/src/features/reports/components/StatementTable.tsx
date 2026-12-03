@@ -5,6 +5,7 @@ import TableCell from '@mui/material/TableCell'
 import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
+import ForeignAmount from '../../../components/ForeignAmount.tsx'
 import { flattenTree } from '../reportRows.ts'
 import type { StatementNode } from '../types.ts'
 import Amount from './Amount.tsx'
@@ -54,6 +55,7 @@ export function StatementTree({ node }: { node: StatementNode | null }) {
       </TableCell>
       <TableCell align="right" sx={{ width: { xs: 120, sm: 180 }, fontWeight: WEIGHT[row.level] ?? 400 }}>
         <Amount value={row.amount} />
+        <ForeignAmount value={row.balance_fc} currency={row.currency} />
       </TableCell>
     </TableRow>
   ))

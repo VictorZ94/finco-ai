@@ -29,4 +29,5 @@ urlpatterns = [
     path('api/', include('dashboard.urls')),
     path('api/', include('ai_chat.urls')),
     path('api/', include('reports.urls')),
+    path('api/', include('fx.urls')),
 ]

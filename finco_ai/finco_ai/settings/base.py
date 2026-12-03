@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'ai_chat',
     'dashboard',
     'reports',
+    'fx',
     'users',
 ]
 
@@ -182,3 +183,6 @@ OLLAMA_TIMEOUT = env.float('OLLAMA_TIMEOUT', default=60.0)
 # summary and the most recent CHAT_SUMMARY_KEEP_MESSAGES are kept as they are (ai_chat.agent).
 CHAT_SUMMARY_TRIGGER_TOKENS = env.int('CHAT_SUMMARY_TRIGGER_TOKENS', default=4000)
 CHAT_SUMMARY_KEEP_MESSAGES = env.int('CHAT_SUMMARY_KEEP_MESSAGES', default=20)
+
+# Exchange rates (fx.rates): seconds to wait for the rates API before asking the user for the rate.
+FX_RATES_TIMEOUT = env.float("FX_RATES_TIMEOUT", default=8.0)

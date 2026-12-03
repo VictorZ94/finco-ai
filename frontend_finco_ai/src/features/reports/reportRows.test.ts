@@ -96,7 +96,8 @@ describe('CSV rows', () => {
         },
       ],
     })
-    expect(rows.slice(3, 5)).toEqual([
+    expect(rows[3].slice(8)).toEqual(['COP', '', ''])
+    expect(rows.slice(3, 5).map((row) => row.slice(0, 8))).toEqual([
       ['2026-10-02', '0001', 'Terpel', '', '513503', 'Gasolina', '5,00', '0,00'],
       ['2026-10-02', '0001', 'Terpel', '', '111010', 'Banco', '0,00', '5,00'],
     ])
@@ -113,15 +114,19 @@ describe('CSV rows', () => {
           code: '111010',
           name: 'Banco',
           nature: 'DEBIT',
+          currency: 'COP',
           opening: '100.00',
+          opening_fc: null,
           debit: '50.00',
           credit: '0.00',
           closing: '150.00',
-          lines: [{ id: 'l', transaction_id: 't', date: '2026-10-03', numbering: '0002', description: '', supplier: 'Mamá', debit: '50.00', credit: '0.00', balance: '150.00' }],
+          closing_fc: null,
+          lines: [{ id: 'l', transaction_id: 't', date: '2026-10-03', numbering: '0002', description: '', supplier: 'Mamá', debit: '50.00', credit: '0.00', amount_fc: null, rate: null, balance: '150.00', balance_fc: null }],
         },
       ],
     })
     expect(rows.slice(3).map((row) => row[4])).toEqual(['Opening balance', 'Mamá', 'Closing balance'])
-    expect(rows.at(-1)?.at(-1)).toBe('150,00')
+    expect(rows.at(-1)?.[7]).toBe('150,00')
+    expect(rows.at(-1)?.[8]).toBe('COP')
   })
 })

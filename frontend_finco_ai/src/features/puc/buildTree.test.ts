@@ -15,6 +15,8 @@ function account(id: string, level: AccountBalance['level'], parent: string | nu
     debit: balance,
     credit: '0.00',
     balance,
+    currency: 'COP',
+    balance_fc: null,
   }
 }
 

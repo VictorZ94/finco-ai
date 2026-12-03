@@ -41,7 +41,13 @@ export function summaryLines(summary: IncomeStatement['summary']): SummaryLine[]
 }
 
 const treeRows = (node: StatementNode | null): CsvCell[][] =>
-  flattenTree(node).map((row) => [row.code, row.name, row.level, csvAmount(row.amount)])
+  flattenTree(node).map((row) => [
+    row.code,
+    row.name,
+    row.level,
+    csvAmount(row.amount),
+    ...(row.balance_fc ? [row.currency, csvAmount(row.balance_fc)] : []),
+  ])
 
 export function incomeStatementCsv(data: IncomeStatement): CsvCell[][] {
   return [
@@ -76,7 +82,7 @@ export function journalCsv(data: Journal): CsvCell[][] {
   return [
     ['General journal', `${data.from} to ${data.to}`],
     [],
-    ['Date', 'No.', 'Supplier', 'Description', 'Code', 'Account', 'Debit', 'Credit'],
+    ['Date', 'No.', 'Supplier', 'Description', 'Code', 'Account', 'Debit', 'Credit', 'Currency', 'Amount FC', 'Rate'],
     ...data.entries.flatMap((entry) =>
       entry.lines.map((line) => [
         entry.applied_date,
@@ -87,6 +93,9 @@ export function journalCsv(data: Journal): CsvCell[][] {
         line.account_name,
         csvAmount(line.debit),
         csvAmount(line.credit),
+        line.currency ?? 'COP',
+        line.amount_fc ? csvAmount(line.amount_fc) : '',
+        line.rate ? csvAmount(line.rate) : '',
       ]),
     ),
     ['', '', '', 'Totals', '', '', csvAmount(data.total_debit), csvAmount(data.total_credit)],
@@ -97,9 +106,22 @@ export function generalLedgerCsv(data: GeneralLedger): CsvCell[][] {
   return [
     ['General ledger', `${data.from} to ${data.to}`],
     [],
-    ['Code', 'Account', 'Date', 'No.', 'Description', 'Debit', 'Credit', 'Balance'],
+    ['Code', 'Account', 'Date', 'No.', 'Description', 'Debit', 'Credit', 'Balance', 'Currency', 'Amount FC', 'Rate', 'Balance FC'],
     ...data.accounts.flatMap((account) => [
-      [account.code, account.name, data.from, '', 'Opening balance', '', '', csvAmount(account.opening)],
+      [
+        account.code,
+        account.name,
+        data.from,
+        '',
+        'Opening balance',
+        '',
+        '',
+        csvAmount(account.opening),
+        account.currency,
+        '',
+        '',
+        account.opening_fc ? csvAmount(account.opening_fc) : '',
+      ],
       ...account.lines.map((line) => [
         account.code,
         account.name,
@@ -109,6 +131,10 @@ export function generalLedgerCsv(data: GeneralLedger): CsvCell[][] {
         csvAmount(line.debit),
         csvAmount(line.credit),
         csvAmount(line.balance),
+        account.currency,
+        line.amount_fc ? csvAmount(line.amount_fc) : '',
+        line.rate ? csvAmount(line.rate) : '',
+        line.balance_fc ? csvAmount(line.balance_fc) : '',
       ]),
       [
         account.code,
@@ -119,6 +145,10 @@ export function generalLedgerCsv(data: GeneralLedger): CsvCell[][] {
         csvAmount(account.debit),
         csvAmount(account.credit),
         csvAmount(account.closing),
+        account.currency,
+        '',
+        '',
+        account.closing_fc ? csvAmount(account.closing_fc) : '',
       ],
     ]),
   ]

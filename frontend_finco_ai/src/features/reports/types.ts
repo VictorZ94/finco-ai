@@ -14,6 +14,9 @@ export interface StatementNode {
   name: string
   level: number
   amount: string
+  /** Balance sheet only: the account's currency and, for AUD/USD accounts, its balance in it. */
+  currency?: string
+  balance_fc?: string | null
   children: StatementNode[]
 }
 
@@ -69,8 +72,12 @@ export interface LedgerLine {
   supplier: string
   debit: string
   credit: string
+  /** Foreign accounts: the line's amount in the account's currency and its rate. */
+  amount_fc: string | null
+  rate: string | null
   /** Running balance after this line, signed by the account's nature. */
   balance: string
+  balance_fc: string | null
 }
 
 export interface LedgerAccount {
@@ -78,10 +85,13 @@ export interface LedgerAccount {
   code: string
   name: string
   nature: 'DEBIT' | 'CREDIT'
+  currency: string
   opening: string
+  opening_fc: string | null
   debit: string
   credit: string
   closing: string
+  closing_fc: string | null
   lines: LedgerLine[]
 }
 

@@ -1,4 +1,5 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Account } from "../../features/ledger/types.ts";
 import type { ChartBalances } from "../../features/puc/types.ts";
 import { api } from "../../lib/apiClient.ts";
 import { endpoints } from "../../lib/endpoints.ts";
@@ -20,5 +21,24 @@ export function useChartBalances(month: string) {
     },
     // Keep the previous month on screen while the next one loads.
     placeholderData: keepPreviousData,
+  });
+}
+
+export interface NewAccount {
+  /** A Cuenta (4-digit, level 3) account id. */
+  parent: string;
+  name: string;
+  currency: string;
+}
+
+/** Creates a postable sub-account; the PUC and the ledger's account picker refetch. */
+export function useCreateAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: NewAccount) => {
+      const { data } = await api.post<Account>(endpoints.accounts, payload);
+      return data;
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: accountKeys.all }),
   });
 }

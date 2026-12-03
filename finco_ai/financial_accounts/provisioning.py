@@ -35,6 +35,7 @@ def seed_default_chart(user_id):
                 level=fields["level"],
                 account_type=fields["account_type"],
                 can_receive_movement=fields["can_receive_movement"],
+                currency=fields.get("currency", "COP"),
                 parent=created[parent_pk] if parent_pk else None,
                 user_id=user_id,
             )

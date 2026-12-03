@@ -1,18 +1,51 @@
 import { z } from 'zod'
 import { todayIso } from '../../lib/dates.ts'
-import { centsToApi, isValidAmount, toCents } from '../../lib/money.ts'
+import {
+  centsToApi,
+  convertCents,
+  HOME_CURRENCY,
+  isForeignCurrency,
+  isValidAmount,
+  rateToApi,
+  toCents,
+  toRateMicros,
+} from '../../lib/money.ts'
 import type { Account, NewTransaction } from './types.ts'
 
 export const MIN_LINES = 2
+/** PUC accounts for exchange differences: a gain (credit) and a loss (debit). */
+export const FX_GAIN_CODE = '421020'
+export const FX_LOSS_CODE = '530525'
 
 const lineSchema = z.object({
   account: z.custom<Account>().nullable(),
-  // Raw text as typed; validated and converted to cents below.
+  // Raw text as typed, in the account's currency; validated and converted to cents below.
   debit: z.string(),
   credit: z.string(),
+  // Foreign accounts only: COP per unit, as typed (pre-filled with the day's rate).
+  rate: z.string().optional(),
 })
 
-/** Debit XOR credit, at least 2 lines, balanced totals: the same rules the API enforces. */
+type Side = 'debit' | 'credit'
+type LineInput = z.input<typeof lineSchema>
+
+export function lineCurrency(line: LineInput): string {
+  return line.account?.currency ?? HOME_CURRENCY
+}
+
+export function isForeignLine(line: LineInput): boolean {
+  return isForeignCurrency(lineCurrency(line))
+}
+
+/** The line's side in COP cents: foreign amounts at the line's rate (0 while the rate is missing). */
+export function lineCopCents(line: LineInput, side: Side): number {
+  const amount = toCents(line[side]) ?? 0
+  if (!isForeignLine(line)) return amount
+  const micros = toRateMicros(line.rate)
+  return micros ? convertCents(amount, micros) : 0
+}
+
+/** Debit XOR credit, at least 2 lines, balanced totals (in COP): the same rules the API enforces. */
 export const entrySchema = z
   .object({
     appliedDate: z.string(),
@@ -41,6 +74,14 @@ export const entrySchema = z
         return false
       })
       if (!amountsValid) return
+      if (isForeignLine(line) && toRateMicros(line.rate) === null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['lines', i, 'rate'],
+          message: `${prefix}enter the rate (COP per 1 ${lineCurrency(line)}).`,
+        })
+        return
+      }
 
       const debit = toCents(line.debit) ?? 0
       const credit = toCents(line.credit) ?? 0
@@ -49,8 +90,8 @@ export const entrySchema = z
       } else if (debit === 0 && credit === 0) {
         ctx.addIssue({ code: 'custom', path: ['lines', i, 'debit'], message: `${prefix}enter a debit or a credit amount.` })
       }
-      totalDebit += debit
-      totalCredit += credit
+      totalDebit += lineCopCents(line, 'debit')
+      totalCredit += lineCopCents(line, 'credit')
     })
 
     if (totalDebit === 0 || totalDebit !== totalCredit) {
@@ -62,11 +103,16 @@ export const entrySchema = z
       applied_date: entry.appliedDate,
       supplier: entry.supplier.trim(),
       description: entry.description.trim(),
-      lines: entry.lines.map((line) => ({
-        account: line.account!.id,
-        debit: centsToApi(toCents(line.debit) ?? 0),
-        credit: centsToApi(toCents(line.credit) ?? 0),
-      })),
+      lines: entry.lines.map((line) => {
+        const payload = {
+          account: line.account!.id,
+          debit: centsToApi(lineCopCents(line, 'debit')),
+          credit: centsToApi(lineCopCents(line, 'credit')),
+        }
+        if (!isForeignLine(line)) return payload
+        const side: Side = (toCents(line.debit) ?? 0) > 0 ? 'debit' : 'credit'
+        return { ...payload, amount_fc: centsToApi(toCents(line[side]) ?? 0), rate: rateToApi(toRateMicros(line.rate)!) }
+      }),
     }),
   )
 
@@ -75,7 +121,7 @@ export type EntryFormValues = z.input<typeof entrySchema>
 export type EntryLineValues = EntryFormValues['lines'][number]
 
 export function emptyLine(): EntryLineValues {
-  return { account: null, debit: '', credit: '' }
+  return { account: null, debit: '', credit: '', rate: '' }
 }
 
 export function emptyEntry(): EntryFormValues {
@@ -88,9 +134,60 @@ export function firstProblem(values: EntryFormValues): string | null {
   return result.success ? null : (result.error.issues[0]?.message ?? null)
 }
 
-/** Running totals in cents; invalid amounts count as 0. */
+/** Running totals in COP cents; invalid amounts count as 0. */
 export function entryTotals(lines: EntryLineValues[]) {
-  const totalDebit = lines.reduce((sum, line) => sum + (toCents(line.debit) ?? 0), 0)
-  const totalCredit = lines.reduce((sum, line) => sum + (toCents(line.credit) ?? 0), 0)
+  const totalDebit = lines.reduce((sum, line) => sum + lineCopCents(line, 'debit'), 0)
+  const totalCredit = lines.reduce((sum, line) => sum + lineCopCents(line, 'credit'), 0)
   return { totalDebit, totalCredit, difference: totalDebit - totalCredit, isBalanced: totalDebit > 0 && totalDebit === totalCredit }
+}
+
+/**
+ * When an entry with a foreign line is complete except for a COP gap (e.g. COP sent vs AUD received),
+ * the line that books it: a credit to 421020 (gain) or a debit to 530525 (loss). Null otherwise.
+ */
+export function exchangeDifferenceLine(values: EntryFormValues, accounts: Account[]): EntryLineValues | null {
+  const { lines } = values
+  if (!lines.some(isForeignLine)) return null
+  const complete = lines.every(
+    (line) =>
+      line.account &&
+      isValidAmount(line.debit) &&
+      isValidAmount(line.credit) &&
+      (toCents(line.debit) ?? 0) + (toCents(line.credit) ?? 0) > 0 &&
+      (!isForeignLine(line) || toRateMicros(line.rate) !== null),
+  )
+  if (!complete) return null
+  const { difference } = entryTotals(lines)
+  if (difference === 0) return null
+  const account = accounts.find((a) => a.code === (difference > 0 ? FX_GAIN_CODE : FX_LOSS_CODE))
+  if (!account) return null
+  const amount = centsToApi(Math.abs(difference))
+  return difference > 0
+    ? { account, debit: '', credit: amount, rate: '' }
+    : { account, debit: amount, credit: '', rate: '' }
+}
+
+/**
+ * When every line is complete except one COP line with no amount (typical for an AUD expense, where only
+ * the AUD side is known), the amount that balances it: { index, side, amount }. Null otherwise.
+ */
+export function balancingFill(values: EntryFormValues): { index: number; side: Side; amount: string } | null {
+  const { lines } = values
+  const isEmpty = (line: EntryLineValues) => !line.debit.trim() && !line.credit.trim()
+  const empty = lines.map((line, index) => ({ line, index })).filter(({ line }) => isEmpty(line))
+  if (empty.length !== 1) return null
+  const { line: target, index } = empty[0]
+  if (!target.account || isForeignLine(target)) return null
+  const othersComplete = lines.every(
+    (line, i) =>
+      i === index ||
+      (line.account &&
+        isValidAmount(line.debit) &&
+        isValidAmount(line.credit) &&
+        (!isForeignLine(line) || toRateMicros(line.rate) !== null)),
+  )
+  if (!othersComplete) return null
+  const { difference } = entryTotals(lines)
+  if (difference === 0) return null
+  return { index, side: difference > 0 ? 'credit' : 'debit', amount: centsToApi(Math.abs(difference)) }
 }

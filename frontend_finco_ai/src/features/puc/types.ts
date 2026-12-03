@@ -11,6 +11,9 @@ export interface AccountBalance {
   credit: string
   /** Signed by the account's nature; parents add up their children. */
   balance: string
+  currency: string
+  /** Foreign-currency accounts only: the balance in `currency`. */
+  balance_fc: string | null
 }
 
 export interface ChartBalances {
