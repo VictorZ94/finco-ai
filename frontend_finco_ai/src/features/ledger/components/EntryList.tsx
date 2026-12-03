@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import { formatDateTime, formatIsoDate } from '../../../lib/dates.ts'
+import ForeignAmount from '../../../components/ForeignAmount.tsx'
 import { formatApiAmount } from '../../../lib/money.ts'
 import type { Transaction } from '../types.ts'
 import { cardSx } from '../../../theme/index.ts'
@@ -70,10 +71,20 @@ function EntryRow({ entry }: { entry: Transaction }) {
                         {line.account_name}
                       </TableCell>
                       <TableCell align="right" sx={tabular}>
-                        {Number(line.debit) > 0 ? formatApiAmount(line.debit) : ''}
+                        {Number(line.debit) > 0 && (
+                          <>
+                            {formatApiAmount(line.debit)}
+                            <ForeignAmount value={line.amount_fc} currency={line.currency} rate={line.rate} />
+                          </>
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={tabular}>
-                        {Number(line.credit) > 0 ? formatApiAmount(line.credit) : ''}
+                        {Number(line.credit) > 0 && (
+                          <>
+                            {formatApiAmount(line.credit)}
+                            <ForeignAmount value={line.amount_fc} currency={line.currency} rate={line.rate} />
+                          </>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
