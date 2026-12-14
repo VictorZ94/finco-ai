@@ -25,7 +25,7 @@ AI-assisted personal bookkeeping in Colombian pesos. You describe your income an
 - **Chat agent:** describe a movement in plain words ("I paid 80,000 for petrol with my Nubank card") and it is saved as a balanced entry.
   - It asks when the amount, the category or the payment method is missing. It never assumes how you paid.
   - It uses your existing accounts, and proposes a new one only when nothing fits; a new account is created only when you tap **Create account**.
-  - It is built with LangChain on an LLM (Ollama cloud, Gemma 4 by default). The model only picks the accounts, through tools; the tools check every rule, and the server builds the balanced lines itself.
+  - It is built with LangChain on an LLM (OpenAI, `gpt-6.1-terra` by default). The model only picks the accounts, through tools; the tools check every rule, and the server builds the balanced lines itself.
   - **Memory:** it remembers each conversation ("same as the first one, but 30,000"), and long chats are summarized automatically. Conversations are saved, and each entry links back to the message that created it.
 
 ## Tech stack
@@ -33,7 +33,7 @@ AI-assisted personal bookkeeping in Colombian pesos. You describe your income an
 | Area | Technology |
 |---|---|
 | Backend | Python 3.12, Django 6.1, Django REST Framework, PostgreSQL 18 (Docker), Firebase Admin SDK |
-| Chat agent | LangChain v1 (`create_agent` + tools), LangGraph Postgres checkpointer for memory, Ollama cloud (Gemma 4) via `langchain-ollama` |
+| Chat agent | LangChain v1 (`create_agent` + tools), LangGraph Postgres checkpointer for memory, OpenAI via `langchain-openai` |
 | Frontend | React 19, TypeScript, Vite 8, MUI v9, MUI X Charts, React Router v8, axios, TanStack Query, react-hook-form + zod, Firebase JS SDK, Geist font |
 | Tests | Django test runner (backend), Vitest (frontend logic) |
 
@@ -75,7 +75,7 @@ Fill in `finco_ai/.env`:
 - the Firebase service-account values `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`;
 - the web config `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN` and `FIREBASE_APP_ID`;
 - `FIREBASE_ADMIN_UIDS` (who can open `/admin/`);
-- `OLLAMA_API_KEY` for the chat agent (create one at https://ollama.com/settings/keys). `OLLAMA_MODEL` defaults to `gemma4:31b`; set `OLLAMA_HOST=http://127.0.0.1:11434` to use a local model instead. Note that chat messages and account names are sent to `OLLAMA_HOST`.
+- `OPENAI_API_KEY` for the chat agent (create one at https://platform.openai.com/api-keys). `OPENAI_MODEL` defaults to `gpt-6.1-terra`; `OPENAI_BASE_URL` points it at any OpenAI-compatible server. Note that chat messages and account names are sent to OpenAI.
 
 ### 2. Frontend
 

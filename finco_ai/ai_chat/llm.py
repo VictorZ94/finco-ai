@@ -1,25 +1,25 @@
 """The chat model behind the agent. Any LangChain chat model with tool calling works: change
-get_chat_model() to use Claude, OpenAI or a local Ollama model."""
+get_chat_model() to use Claude, Ollama or another provider."""
 
-import httpx
-import ollama
+import openai
 from django.conf import settings
-from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
 
 
 class LLMUnavailable(Exception):
     """The model could not be reached or refused the request (network, timeout, bad key, quota)."""
 
 
-# Errors from the model call that mean "try again later", not a bug.
-LLM_ERRORS = (ollama.ResponseError, ollama.RequestError, httpx.HTTPError, ConnectionError, TimeoutError)
+# Errors from the model call that mean "try again later", not a bug. Every OpenAI SDK error
+# (connection, timeout, 4xx/5xx status) inherits from openai.APIError.
+LLM_ERRORS = (openai.APIError, ConnectionError, TimeoutError)
 
 
 def get_chat_model():
-    headers = {"Authorization": f"Bearer {settings.OLLAMA_API_KEY}"} if settings.OLLAMA_API_KEY else {}
-    return ChatOllama(
-        model=settings.OLLAMA_MODEL,
-        base_url=settings.OLLAMA_HOST,
-        temperature=0,
-        client_kwargs={"headers": headers, "timeout": settings.OLLAMA_TIMEOUT},
+    # No temperature: newer OpenAI models only take their default. The tools enforce the rules anyway.
+    return ChatOpenAI(
+        model=settings.OPENAI_MODEL,
+        api_key=settings.OPENAI_API_KEY or None,
+        base_url=settings.OPENAI_BASE_URL or None,
+        timeout=settings.OPENAI_TIMEOUT,
     )

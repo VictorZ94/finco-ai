@@ -203,7 +203,7 @@ Chat agent (`ai_chat`, details in `docs/09-chat-agent.md`): **LangChain v1 `crea
   - The summary (marked `lc_source="summarization"`) is mirrored into `ConversationMemory`.
   - `Message` rows are the UI transcript; the checkpointer is the model's memory.
   - `memory.delete_thread(conversation_id)` forgets a conversation.
-- **LLM:** `llm.get_chat_model()` returns `ChatOllama` (temperature 0), configured by `OLLAMA_HOST`/`OLLAMA_API_KEY`/`OLLAMA_MODEL`/`OLLAMA_TIMEOUT` (default Ollama cloud, `gemma4:31b`; messages and account names leave the server).
+- **LLM:** `llm.get_chat_model()` returns `ChatOpenAI` (`langchain-openai`, the model's default temperature), configured by `OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`/`OPENAI_TIMEOUT` (default `gpt-6.1-terra`; messages and account names leave the server). `LLM_ERRORS` is `openai.APIError` (every SDK error) plus connection/timeout errors.
   - Any LangChain chat model with tool calling can replace it.
   - `LLM_ERRORS` → `LLMUnavailable` → 503. A `GraphRecursionError` (`RECURSION_LIMIT` 12) saves nothing and asks the user to rephrase.
 - **Tests** (`ai_chat/tests.py`) patch `ai_chat.agent.get_chat_model` with `FakeToolModel`, which replays scripted `AIMessage`s (text or `tool_calls`) and records what it was sent. They need no network or key, and they use the real Postgres checkpointer in the test DB. `RuleTests` covers `rules.py` directly. When you change the rules, update the prompt **and** `rules.py`.
