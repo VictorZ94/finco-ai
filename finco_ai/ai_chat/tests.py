@@ -4,7 +4,8 @@ from decimal import Decimal
 from typing import Any
 from unittest import mock
 
-import httpx
+import httpx2
+import openai
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -293,7 +294,7 @@ class ChatApiTests(FirebaseAuthMixin, APITestCase):
     # --- API robustness ---------------------------------------------------------------------------
 
     def test_model_down_is_a_503_and_keeps_the_user_message(self):
-        self.use_model(error=httpx.ConnectError("no route"))
+        self.use_model(error=openai.APIConnectionError(request=httpx2.Request("POST", "https://api.openai.com/v1/responses")))
 
         response = self.send("Pagué 80.000 de gasolina")
 

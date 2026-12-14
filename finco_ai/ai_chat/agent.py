@@ -6,6 +6,7 @@ thread: the entry through TransactionSerializer (balance, ownership, numbering) 
 """
 
 import json
+import logging
 import re
 
 from django.conf import settings
@@ -27,6 +28,8 @@ from .models import Message
 from .movements import KINDS, normalize
 from .prompts import SUMMARY_PROMPT, SYSTEM_PROMPT, build_context
 from .tools import TOOLS
+
+logger = logging.getLogger(__name__)
 
 # Model calls + tool calls per turn; a turn needing more is stuck in a loop.
 RECURSION_LIMIT = 12
@@ -120,6 +123,8 @@ def run_turn(conversation, request, today, text=None, model=None):
         ctx.effects.movement = None  # never save from a turn that didn't finish
         ctx.effects.proposal = None
     except LLM_ERRORS as error:
+        # Shown in the server console: the user only sees "unavailable".
+        logger.warning("Chat model call failed: %s: %s", type(error).__name__, error)
         raise LLMUnavailable(str(error)) from error
 
     save_summary(conversation, state_messages)
