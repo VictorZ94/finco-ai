@@ -324,8 +324,20 @@ class ChatApiTests(FirebaseAuthMixin, APITestCase):
         self.assertEqual(Transaction.objects.count(), 1)
         self.assertEqual(len(model.calls), 2)  # one turn: the tool call and the final answer
 
+    def test_the_list_has_every_used_conversation_latest_first(self):
+        used = [Conversation.objects.create(user_id=USER, title=f"Chat {n}") for n in range(25)]
+        self.use_model(say("¡Hola!"))
+        self.send("Hola", conversation=used[0])
+
+        listing = self.client.get(reverse("chat-conversations"))
+
+        # self.conversation has no messages, so it isn't listed.
+        expected = [used[0], *reversed(used[1:])]
+        self.assertEqual([c["id"] for c in listing.data], [str(c.pk) for c in expected])
+
     def test_conversations_are_per_user(self):
-        Conversation.objects.create(user_id=OTHER)
+        Conversation.objects.create(user_id=OTHER, title="Theirs")
+        Conversation.objects.filter(pk=self.conversation.pk).update(title="Mine")
 
         listing = self.client.get(reverse("chat-conversations"))
         created = self.client.post(reverse("chat-conversations"))

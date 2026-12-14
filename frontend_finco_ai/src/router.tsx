@@ -24,7 +24,8 @@ export const router = createBrowserRouter([
         children: [
           { index: true, loader: () => redirect('/dashboard') },
           { path: 'dashboard', Component: DashboardPage },
-          { path: 'chat', Component: ChatPage },
+          // One route for /chat, /chat/new and /chat/<id>, so the page stays mounted when a new chat gets its id.
+          { path: 'chat/:conversationId?', Component: ChatPage },
           { path: 'ledger', Component: LedgerPage },
           { path: 'puc', Component: PucPage },
           {

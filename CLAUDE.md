@@ -60,7 +60,8 @@ Frontend unit tests use Vitest (pure logic only, no component tests yet). Check 
   - `dates.ts`: local-time dates.
   - `apiClient.ts`, `queryClient.ts` and `firebase.ts`.
 - **Chat (`/chat`)**: the agent that records entries from plain words (`docs/09-chat-agent.md`). `hooks/chat/useChat.ts` has `useConversations`, `useMessages`, `useCreateConversation`, `useSendMessage` and `useAnswerProposal` (`chatKeys`).
-  - `ChatPage` follows the latest conversation and has a "New conversation" button.
+  - **History** (`docs/13-chat-history.md`): the open conversation is in the URL, on one route, `chat/:conversationId?`. `/chat` redirects to the latest, and `/chat/new` is a blank chat that is only saved with its first message. `ConversationList` (grouped by `groupConversations.ts`, tested) is a sidebar from `md` up and a `Drawer` below.
+  - The user can switch conversations while a reply is pending, so `ChatPage` shows progress and errors only where `mutation.variables.conversationId` matches, and `applyTurn` replaces messages by id.
   - **Sending:** each message gets a `crypto.randomUUID()` `clientId`. It is the optimistic message's id and the server's idempotency key, so a retried POST never records twice. It also sends `today` (local date).
   - **Cards:** assistant messages may carry `data` cards rendered in `MessageBubble`: `RecordedEntryCard` (the saved entry) and `AccountProposalCard` (Create account / No). A recorded card carries `lines` (each with `amount_fc`/`rate`); older cards fall back to `debit`/`credit` + `amount`.
   - **Refreshes:** a turn that saved an entry invalidates `ledgerKeys.transactions`, `dashboardKeys.all`, `accountKeys.balancesAll` and `reportKeys.all`; accepting a proposal invalidates `accountKeys.all` (postable list and PUC).
@@ -122,7 +123,7 @@ API (Django REST Framework, `REST_FRAMEWORK` in `base.py`):
   - `GET/POST /api/transactions/` (`transactions.views`)
   - `GET /api/dashboard/summary/?month=YYYY-MM` (`dashboard.views`; the figures come from `dashboard/services.build_summary`)
   - `GET/PATCH /api/me/` (`users.views`): PATCH only changes `accent_color`; identity fields are read-only
-  - `GET/POST /api/chat/conversations/`, `GET/POST /api/chat/conversations/<id>/messages/` (`{content, today, client_id}` → `{messages, transaction}`, 503 when the LLM is down), `POST /api/chat/conversations/<id>/account-proposal/` (`{accept}`) (`ai_chat.views`)
+  - `GET/POST /api/chat/conversations/` (all of the user's, latest activity first; untitled = empty ones are hidden), `GET/POST /api/chat/conversations/<id>/messages/` (`{content, today, client_id}` → `{messages, transaction}`, 503 when the LLM is down), `POST /api/chat/conversations/<id>/account-proposal/` (`{accept}`) (`ai_chat.views`)
 - **Auth is Firebase only** (`users` app):
   - `users.authentication.FirebaseAuthentication` + `IsAuthenticated` are the DRF defaults. Every request needs `Authorization: Bearer <Firebase ID token>`; otherwise it gets a 401.
   - The auth class verifies the token through `users.firebase.verify_id_token`, the only call into Firebase, and creates or refreshes a `users.AppUser` (`app_users` table, **no password**). On first sign-in it seeds the user's chart with `financial_accounts.provisioning.seed_default_chart`.
