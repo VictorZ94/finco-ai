@@ -29,13 +29,16 @@ def turn_payload(messages, entry):
 
 
 class ConversationListCreateView(generics.ListCreateAPIView):
-    """GET/POST /api/chat/conversations/ — the user's latest conversations; POST starts a new one."""
+    """GET/POST /api/chat/conversations/ — the user's conversations, latest activity first; POST starts a new one."""
 
     serializer_class = ConversationSerializer
     pagination_class = None
 
     def get_queryset(self):
-        return Conversation.objects.filter(user_id=get_user_id(self.request)).order_by("-updated_at")[:20]
+        # The first message sets the title, so an untitled conversation is an empty one.
+        return (
+            Conversation.objects.filter(user_id=get_user_id(self.request)).exclude(title="").order_by("-updated_at")
+        )
 
     def perform_create(self, serializer):
         serializer.save(user_id=get_user_id(self.request))

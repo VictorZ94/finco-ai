@@ -17,7 +17,7 @@ export const chatKeys = {
   messages: (conversationId: string) => ["chat", "messages", conversationId] as const,
 };
 
-/** The user's latest conversations, newest first. */
+/** The user's conversations, latest activity first. */
 export function useConversations() {
   return useQuery({
     queryKey: chatKeys.conversations,
@@ -56,10 +56,13 @@ export function useCreateConversation() {
 
 /** Adds the turn's messages to the cache; a saved entry or a new account refreshes the ledger and dashboard. */
 function applyTurn(queryClient: QueryClient, conversationId: string, turn: TurnResponse, dropId?: string) {
-  queryClient.setQueryData<ChatMessage[]>(chatKeys.messages(conversationId), (prev) => [
-    ...(prev ?? []).filter((message) => message.id !== dropId),
-    ...turn.messages,
-  ]);
+  // Reopening the conversation mid-reply may have loaded some of these messages already.
+  const replaced = new Set([dropId, ...turn.messages.map((message) => message.id)]);
+  queryClient.setQueryData<ChatMessage[]>(
+    chatKeys.messages(conversationId),
+    // Not loaded (left long ago): leave it empty, so opening it fetches the whole history.
+    (prev) => prev && [...prev.filter((message) => !replaced.has(message.id)), ...turn.messages],
+  );
   void queryClient.invalidateQueries({ queryKey: chatKeys.conversations });
   if (turn.transaction) {
     void queryClient.invalidateQueries({ queryKey: ledgerKeys.transactions });
@@ -88,7 +91,10 @@ export function useSendMessage() {
       });
       return data;
     },
-    onMutate: ({ conversationId, content, clientId }) => {
+    onMutate: async ({ conversationId, content, clientId }) => {
+      // A fetch that started before this message would overwrite it.
+      await queryClient.cancelQueries({ queryKey: chatKeys.messages(conversationId) });
+      await queryClient.cancelQueries({ queryKey: chatKeys.conversations });
       const optimistic: ChatMessage = {
         id: clientId,
         role: "user",
@@ -100,11 +106,25 @@ export function useSendMessage() {
         ...(prev ?? []),
         optimistic,
       ]);
+      // Like the server: the first message is the title, and the latest activity goes first.
+      queryClient.setQueryData<Conversation[]>(chatKeys.conversations, (prev) => {
+        const current = prev?.find((conversation) => conversation.id === conversationId);
+        if (!prev || !current) return prev;
+        return [
+          { ...current, title: current.title || content.slice(0, 120), updated_at: optimistic.created_at },
+          ...prev.filter((conversation) => conversation !== current),
+        ];
+      });
     },
-    onSuccess: (turn, { conversationId, clientId }) => applyTurn(queryClient, conversationId, turn, clientId),
+    onSuccess: async (turn, { conversationId, clientId }) => {
+      await queryClient.cancelQueries({ queryKey: chatKeys.messages(conversationId) });
+      applyTurn(queryClient, conversationId, turn, clientId);
+    },
     // The server may have kept the user message (e.g. the model was down): show what it has.
-    onError: (_error, { conversationId }) =>
-      queryClient.invalidateQueries({ queryKey: chatKeys.messages(conversationId) }),
+    onError: (_error, { conversationId }) => {
+      void queryClient.invalidateQueries({ queryKey: chatKeys.conversations });
+      return queryClient.invalidateQueries({ queryKey: chatKeys.messages(conversationId) });
+    },
   });
 }
 
@@ -119,10 +139,11 @@ export function useAnswerProposal() {
       });
       return data;
     },
-    onSuccess: (turn, { conversationId, accept }) => {
+    onSuccess: async (turn, { conversationId, accept }) => {
+      await queryClient.cancelQueries({ queryKey: chatKeys.messages(conversationId) });
       // Mirror the server: the answered card stops offering its buttons.
       queryClient.setQueryData<ChatMessage[]>(chatKeys.messages(conversationId), (prev) =>
-        (prev ?? []).map((message) =>
+        prev?.map((message) =>
           message.data?.type === "account_proposal" && message.data.status === "pending"
             ? { ...message, data: { ...message.data, status: accept ? "accepted" : "declined" } }
             : message,
